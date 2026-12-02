@@ -683,6 +683,25 @@ export default function PanelAssets({ showHeader = true }: PanelAssetsProps) {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            {/* Generate from templates */}
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="h-9 w-9 p-0 shrink-0 bg-primary/10 hover:bg-primary/20 border-primary/30 text-primary flex items-center justify-center transition-colors"
+                    onClick={() => (window.location.href = "/editor/generate")}
+                  >
+                    <RiSparkling2Line size={16} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="bg-popover border border-border text-foreground text-[11px] px-2 py-1">
+                  Generate video from templates
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+
             {/* Upload Button */}
             <TooltipProvider>
               <Tooltip>
@@ -722,6 +741,15 @@ export default function PanelAssets({ showHeader = true }: PanelAssetsProps) {
               >
                 <RiAddLine size={14} strokeWidth={2.5} />
                 Upload assets
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full text-xs font-medium gap-1.5"
+                onClick={() => (window.location.href = "/editor/generate")}
+              >
+                <RiSparkling2Line size={14} strokeWidth={2.5} />
+                Generate from templates
               </Button>
             </div>
           </div>
