@@ -483,13 +483,27 @@ export default function PanelAssets({ showHeader = true }: PanelAssetsProps) {
     }
   }, [activeSpaceId, setFiles, setAssetsStoreLoading]);
 
-  // Load uploads on mount
+  // Hydrate account assets from the server so they survive browser changes
   useEffect(() => {
-    if (!activeSpaceId) {
-      setAssetsStoreLoading(false);
-      setIsLoaded(true);
-    }
-  }, [activeSpaceId, setAssetsStoreLoading]);
+    let cancelled = false;
+    fetch("/editor/api/uploads")
+      .then((r) => (r.ok ? r.json() : Promise.resolve({ files: [] })))
+      .then(({ files: serverFiles }) => {
+        if (cancelled) return;
+        const key = `ov_assets_${activeSpaceId}`;
+        let localFiles: any[] = [];
+        try { localFiles = JSON.parse(localStorage.getItem(key) || "[]"); } catch { /* ignore */ }
+        const merged = [
+          ...(serverFiles || []),
+          ...localFiles.filter((f) => !(serverFiles || []).some((s: any) => s.src === f.src)),
+        ];
+        setFiles(merged);
+        localStorage.setItem(key, JSON.stringify(merged));
+      })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) { setAssetsStoreLoading(false); setIsLoaded(true); } });
+    return () => { cancelled = true; };
+  }, [activeSpaceId, setFiles, setAssetsStoreLoading]);
 
   // Handle delete
   const handleDelete = async (id: string) => {
