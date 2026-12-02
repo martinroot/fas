@@ -26,6 +26,19 @@ export async function GET(req: NextRequest) {
             ? `/editor/template-media/gallery/refthumbs/${p.id}-0.webp` : "";
         const localPreview = existsSync(`${mirror}/gallery/previews/${p.id}.mp4`)
           ? `/editor/template-media/gallery/previews/${p.id}.mp4` : "";
+        const mapMaterial = (url: string) => {
+          const rel = String(url).replace(/^https?:\/\/cdn\.neuralbox\.io/, "");
+          const local = rel && existsSync(mirror + rel);
+          const ext = (String(url).split("?")[0].split(".").pop() || "").toLowerCase();
+          return {
+            url: local ? `/editor/template-media${rel}` : String(url),
+            local: Boolean(local),
+            kind: ["mp4", "mov", "webm"].includes(ext) ? "video" : "image",
+          };
+        };
+        const materials = [...(p.input_urls || []), ...(p.refs || [])]
+          .filter((u: any) => typeof u === "string" && u)
+          .slice(0, 6).map(mapMaterial);
         return {
         id: p.id,
         title: p.title_en || p.title_ru || `Template ${p.id}`,
@@ -37,6 +50,8 @@ export async function GET(req: NextRequest) {
           thumb: localThumb || p.thumb || "",
           preview: localPreview || p.preview || "",
           localPreview: localPreview ? `${mirror}/gallery/previews/${p.id}.mp4` : "",
+          likes: Number(p.like_count || 0),
+          materials,
           aspect: p.aspect || 0.5625,
         };
       });
