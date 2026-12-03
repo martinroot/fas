@@ -25,7 +25,6 @@ export default function ModelDetail() {
   const [projects, setProjects] = useState<any[]>([]);
   const [targetProject, setTargetProject] = useState("");
   const [entries, setEntries] = useState<any[]>([]);
-  const [generatingIdx, setGeneratingIdx] = useState(-1);
   const [portfolioStatus, setPortfolioStatus] = useState("");
   const [priceInfo, setPriceInfo] = useState<any>(null);
   const [editPrice, setEditPrice] = useState("");
@@ -36,9 +35,16 @@ export default function ModelDetail() {
     fetch("/editor/api/ormodels").then((r) => r.json()).then((d) => {
       const all: M[] = [];
       Object.entries(d.groups || {}).forEach(([k, v]: any) => v.forEach((m: any) => all.push({ ...m, cat: k })));
-      const found = all.find((m) => m.id === id) || null;
+      const matches = all.filter((m) => m.id === id);
+      const found = matches.sort((a, b) =>
+        ((b.durations || []).length - (a.durations || []).length) ||
+        (Object.keys(b.skus || {}).length - Object.keys(a.skus || {}).length))[0] || null;
       setModel(found);
       if (found?.voices?.values?.length) setVoice(found.voices.values[0]);
+      if (found?.durations?.length && !found.durations.includes(5))
+        setDuration(found.durations.includes(5) ? 5 : Number(found.durations[0]));
+      if (found?.resolutions?.length)
+        setResolution(found.resolutions.includes("360p") ? "360p" : found.resolutions.includes("720p") ? "720p" : found.resolutions[0]);
     });
   }, [id]);
 
@@ -84,34 +90,6 @@ export default function ModelDetail() {
     } catch (e) { setPortfolioStatus(`Error: ${String(e)}`); }
   }
 
-  const presets = useMemo(() => {
-    const base: Record<string, string[]> = {
-      image: [
-        "Cinematic product shot of a glowing serum bottle on a dark studio background, vertical 9:16, soft rim light",
-        "Flat-lay of skincare products, pastel background, clean advertising photography, 1:1",
-        "Futuristic neon city street at night, cinematic wide shot, 16:9",
-      ],
-      video: [
-        "A cinematic close-up of a glowing serum bottle, soft studio light, vertical 9:16, slow push-in",
-        "Trending UGC unboxing: hands open a package on a bright desk, natural light, vertical 9:16",
-        "Slow motion water splash with product silhouette, dark background, vertical 9:16",
-      ],
-      voice: [
-        "Welcome to fas.lol studio. Let's make your next creative.",
-        "Discover the glow. Daily hydration, visible radiance, in one simple ritual.",
-        "Limited offer: try it today and see the difference for yourself.",
-      ],
-      music: [
-        "Upbeat 15 second electro-pop ad jingle, bright synths, no vocals",
-        "Calm luxury spa ambient, soft piano and pads, no vocals",
-        "Energetic 10 second hip-hop beat for a product reveal, no vocals",
-      ],
-      text: ["Write a 3-line Facebook ad hook for a glowing serum.", "Explain what fas.lol Studio does in one sentence.", "Suggest 5 A/B test ideas for a skincare ad."],
-      stt: ["Transcribe the attached sample audio."],
-    };
-    return base[model?.cat || "text"] || base.text;
-  }, [model?.cat]);
-
   const price = useMemo(() => {
     if (!model) return "—";
     if (priceInfo?.override) return `~ $${Number(priceInfo.override.estimate_usd).toFixed(4)} / run (ручная оценка)`;
@@ -130,8 +108,10 @@ export default function ModelDetail() {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
     const d = await r.json();
-    onLog?.(d.debug || []);
-    if (!r.ok) return { error: d.error || "Request failed", logs: d.debug || [] };
+    const detailMsg = d?.detail?.json?.error?.message || d?.detail?.text;
+    const lines = detailMsg ? [...(d.debug || []), `OPENROUTER ERROR: ${detailMsg}`] : (d.debug || []);
+    onLog?.(lines);
+    if (!r.ok) return { error: detailMsg || d.error || "Request failed", logs: lines };
     if (!d.jobId) return { result: d, logs: d.debug || [] };
     for (let i = 0; i < 90; i++) {
       await new Promise((res) => setTimeout(res, 1500));
@@ -147,10 +127,23 @@ export default function ModelDetail() {
 
   function testBody(promptText: string) {
     const body: any = { kind: model!.cat, model: model!.id, prompt: promptText, aspect, resolution, duration,
-      resolutions: model!.resolutions || [] };
+      resolutions: model!.resolutions || [], durations: model!.durations || [] };
     if (voice) body.voice = voice;
     if (audioUrl) body.audioUrl = audioUrl;
     return body;
+  }
+
+  async function recordEntry(promptText: string, out: any) {
+    if (!model) return;
+    const asset = out.result?.asset;
+    if (!asset?.src && !out.result?.text) return;
+    await fetch("/editor/api/ormodels/portfolio", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: model.id, prompt: promptText, kind: model.cat,
+        assetSrc: asset?.src || null, textOutput: out.result?.text || null,
+        cost: out.result?.usage?.cost || out.result?.raw?.usage?.cost || 0 }),
+    });
+    await loadEntries(model.id);
   }
 
   async function run() {
@@ -158,29 +151,10 @@ export default function ModelDetail() {
     setBusy(true); setError(""); setResult(null); setLogs(["starting…"]);
     try {
       const out = await executeTest(testBody(prompt), setLogs);
-      if (out.error) setError(out.error); else setResult(out.result);
+      if (out.error) setError(out.error);
+      else { setResult(out.result); await recordEntry(prompt, out); }
     } catch (e) { setError(String(e)); }
     setBusy(false);
-  }
-
-  async function generateSample(promptText: string, idx: number) {
-    if (!model) return;
-    setGeneratingIdx(idx); setPortfolioStatus(`Генерирую пример ${idx + 1}…`);
-    try {
-      const out = await executeTest(testBody(promptText));
-      if (out.error) throw new Error(out.error);
-      const asset = out.result?.asset;
-      if (!asset?.src && !out.result?.text) throw new Error("Нет результата");
-      await fetch("/editor/api/ormodels/portfolio", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: model.id, prompt: promptText, kind: model.cat,
-          assetSrc: asset?.src || null, textOutput: out.result?.text || null,
-          cost: out.result?.usage?.cost || out.result?.raw?.usage?.cost || 0 }),
-      });
-      await loadEntries(model.id);
-      setPortfolioStatus(`Пример ${idx + 1} готов и сохранён в портфолио модели.`);
-    } catch (e) { setPortfolioStatus(`Ошибка: ${String(e)}`); }
-    setGeneratingIdx(-1);
   }
 
   if (!model) return <main className="min-h-screen bg-neutral-950 p-8 text-neutral-300">Loading model…</main>;
@@ -226,9 +200,9 @@ export default function ModelDetail() {
             )}
             {model.cat === "video" && (
               <div className="grid grid-cols-3 gap-2">
-                <label className="text-[10px] text-neutral-500">Seconds<input type="number" min={2} max={30} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]" /></label>
-                <label className="text-[10px] text-neutral-500">Resolution<select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]">{(model.resolutions || ["480p", "720p", "1080p"]).map((r: string) => <option key={r}>{r}</option>)}</select></label>
-                <label className="text-[10px] text-neutral-500">Aspect<select value={aspect} onChange={(e) => setAspect(e.target.value)} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]">{(model.aspects || ["16:9", "9:16", "1:1"]).map((r: string) => <option key={r}>{r}</option>)}</select></label>
+                <label className="text-[10px] text-neutral-500">Seconds<input type="number" min={model.durations?.length ? Math.min(...model.durations) : 2} max={model.durations?.length ? Math.max(...model.durations) : 30} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]" /></label>
+                <label className="text-[10px] text-neutral-500">Resolution<select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]">{(model.resolutions || ["720p", "1080p"]).map((r: string) => <option key={r}>{r}</option>)}</select></label>
+                <label className="text-[10px] text-neutral-500">Aspect<select value={aspect} onChange={(e) => setAspect(e.target.value)} className="mt-1 w-full rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-2 text-[11px]">{(model.aspects || ["16:9", "9:16"]).map((r: string) => <option key={r}>{r}</option>)}</select></label>
               </div>
             )}
             {model.cat === "image" && (
@@ -324,8 +298,8 @@ export default function ModelDetail() {
         <section className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Внутреннее портфолио модели</h2>
-              <p className="mt-1 text-[10px] text-neutral-600">Примеры генерируются этой же моделью и хранятся внутри fas.lol — базовый каталог не используется.</p>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Previous generations · история генераций</h2>
+              <p className="mt-1 text-[10px] text-neutral-600">Каждый удачный Run test этой модели попадает сюда автоматически вместе с ценой.</p>
             </div>
             <div className="flex items-center gap-2">
               <select value={targetProject} onChange={(e) => setTargetProject(e.target.value)}
@@ -337,37 +311,26 @@ export default function ModelDetail() {
             </div>
           </div>
           {portfolioStatus && <p className="mt-2 text-[11px] text-emerald-300">{portfolioStatus}</p>}
-          <div className="mt-4 grid gap-3 lg:grid-cols-3">
-            {presets.map((preset, idx) => {
-              const entry = entries.find((e) => e.prompt === preset);
-              const src = entry?.asset_src;
-              return (
-                <div key={idx} className="flex flex-col rounded-xl border border-neutral-800 bg-neutral-950 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[9px] uppercase tracking-wider text-neutral-600">Пример {idx + 1}</span>
-                    {entry?.cost ? <span className="text-[10px] text-emerald-300">${Number(entry.cost).toFixed(4)}</span> : null}
+          {!entries.length ? <p className="mt-4 text-[11px] text-neutral-600">История пуста — запусти генерацию выше.</p> : (
+            <div className="mt-4 space-y-2">
+              {entries.map((e, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+                  <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-neutral-800">
+                    {e.asset_src && model.cat === "image" ? <img src={e.asset_src} alt="" className="h-full w-full object-cover" /> : null}
+                    {e.asset_src && ["voice", "music"].includes(model.cat) ? <span className="flex h-full items-center justify-center text-lg">♪</span> : null}
+                    {e.asset_src && model.cat === "video" ? <video src={e.asset_src} muted className="h-full w-full object-cover" /> : null}
+                    {!e.asset_src ? <span className="flex h-full items-center justify-center text-lg text-neutral-600">T</span> : null}
                   </div>
-                  <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-neutral-400">{preset}</p>
-                  <div className="mt-3 min-h-[90px] overflow-hidden rounded-lg bg-black">
-                    {src && model.cat === "image" ? <img src={src} alt="" className="w-full object-contain" /> : null}
-                    {src && ["voice", "music"].includes(model.cat) ? <audio controls src={src} className="w-full p-2" /> : null}
-                    {src && model.cat === "video" ? <video controls src={src} className="w-full" /> : null}
-                    {entry?.text_output ? <pre className="max-h-28 overflow-auto whitespace-pre-wrap p-2 text-[10px] text-neutral-300">{entry.text_output}</pre> : null}
-                    {!entry ? <div className="flex h-[90px] items-center justify-center text-[10px] text-neutral-700">ещё не сгенерировано</div> : null}
+                  <div className="min-w-[180px] flex-1">
+                    <div className="line-clamp-2 text-[11px] text-neutral-300">{e.prompt}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-600">{new Date(e.created_at).toLocaleString()} · {e.kind}</div>
                   </div>
-                  <div className="mt-3 flex gap-2">
-                    <button disabled={generatingIdx === idx} onClick={() => generateSample(preset, idx)}
-                      className="flex-1 rounded-md border border-neutral-700 py-1.5 text-[10px] text-neutral-300 hover:border-neutral-500 disabled:opacity-50">
-                      {generatingIdx === idx ? "Generating…" : (entry ? "Regenerate" : "Generate sample")}
-                    </button>
-                    {entry?.asset_src ? (
-                      <button onClick={() => copyToProject(entry)} className="rounded-md bg-white px-3 py-1.5 text-[10px] font-semibold text-neutral-900">＋ В проект</button>
-                    ) : null}
-                  </div>
+                  <div className="text-[11px] text-emerald-300">{e.cost ? `$${Number(e.cost).toFixed(4)}` : "—"}</div>
+                  {e.asset_src ? <button onClick={() => copyToProject(e)} className="rounded-md bg-white px-3 py-1.5 text-[10px] font-semibold text-neutral-900">＋ В проект</button> : null}
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </main>

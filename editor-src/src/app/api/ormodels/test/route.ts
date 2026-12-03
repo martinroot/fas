@@ -144,17 +144,27 @@ export async function POST(req: NextRequest) {
     }
 
     if (kind === "video") {
-      const payload: any = {
-        model, prompt, duration: Number(b.duration) || 5, aspect_ratio: b.aspect || "16:9",
-      };
-      // Only send fields the model actually declares. Gemini Omni rejects generate_audio=false
-      // (it always emits audio) and does not publish a resolution list in the video catalog.
-      if (Array.isArray(b.resolutions) && b.resolutions.length) payload.resolution = b.resolution || b.resolutions[0];
+      const payload: any = { model, prompt, duration: Number(b.duration) || 5, aspect_ratio: b.aspect || "16:9" };
+      // Clamp to the values this model actually supports (e.g. Gemini Omni: 3–15s, 360p/720p/1080p/4K).
+      if (Array.isArray(b.durations) && b.durations.length) {
+        const want = Number(payload.duration);
+        payload.duration = b.durations.reduce((best: number, x: number) =>
+          Math.abs(Number(x) - want) < Math.abs(best - want) ? Number(x) : best, Number(b.durations[0]));
+      }
+      if (Array.isArray(b.resolutions) && b.resolutions.length) {
+        payload.resolution = b.resolutions.includes(b.resolution) ? b.resolution :
+          (b.resolutions.includes("360p") ? "360p" : b.resolutions[0]);
+      }
       if (b.generateAudio === true) payload.generate_audio = true;
+      note("video params: " + JSON.stringify({ duration: payload.duration, resolution: payload.resolution, aspect: payload.aspect_ratio }));
       const res = await orFetch("/videos", { method: "POST", body: JSON.stringify(payload) });
       const d = await debugOf(res);
       note(`POST /videos -> ${d.status}`);
-      if (!res.ok) return NextResponse.json({ error: "Video API error", debug: logs, detail: d }, { status: 502 });
+      if (!res.ok) {
+        const msg = d?.json?.error?.message || d?.text || "Video API error";
+        note(`OPENROUTER ERROR: ${msg}`);
+        return NextResponse.json({ error: msg, debug: logs, detail: d }, { status: 502 });
+      }
       const id = String(d.json?.id || d.json?.job_id || "");
       if (!id) return NextResponse.json({ error: "No job id", detail: d, debug: logs }, { status: 502 });
       const job: OrJob = { id: `or-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
