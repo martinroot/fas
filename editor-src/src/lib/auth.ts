@@ -26,6 +26,14 @@ export function db(): DatabaseSync {
       data TEXT NOT NULL, updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS projects_user ON projects(user_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS model_price_overrides (
+      model_id TEXT PRIMARY KEY, estimate_usd REAL NOT NULL, note TEXT, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS model_cost_observations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, model_id TEXT NOT NULL, cost REAL NOT NULL,
+      kind TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS cost_obs_model ON model_cost_observations(model_id, created_at DESC);
     CREATE TABLE IF NOT EXISTS model_portfolio (
       model_id TEXT NOT NULL, prompt TEXT NOT NULL, kind TEXT NOT NULL,
       asset_src TEXT, text_output TEXT, cost REAL, created_at TEXT, generated_by TEXT,

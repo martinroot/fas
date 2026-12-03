@@ -27,6 +27,10 @@ export default function ModelDetail() {
   const [entries, setEntries] = useState<any[]>([]);
   const [generatingIdx, setGeneratingIdx] = useState(-1);
   const [portfolioStatus, setPortfolioStatus] = useState("");
+  const [priceInfo, setPriceInfo] = useState<any>(null);
+  const [editPrice, setEditPrice] = useState("");
+  const [priceNote, setPriceNote] = useState("");
+  const [priceSaved, setPriceSaved] = useState("");
 
   useEffect(() => {
     fetch("/editor/api/ormodels").then((r) => r.json()).then((d) => {
@@ -46,6 +50,26 @@ export default function ModelDetail() {
     fetch("/editor/api/projects").then((r) => r.json()).then((d) => setProjects(d.projects || []));
   }, []);
   useEffect(() => { if (model?.id) loadEntries(model.id); }, [model?.id]);
+  useEffect(() => {
+    if (!model?.id) return;
+    fetch(`/editor/api/ormodels/price?model=${encodeURIComponent(model.id)}`).then((r) => r.json()).then((d) => {
+      setPriceInfo(d);
+      setEditPrice(d.override ? String(d.override.estimate_usd) : "");
+      setPriceNote(d.override?.note || "");
+    });
+  }, [model?.id]);
+
+  async function savePrice() {
+    if (!model) return;
+    const v = Number(editPrice);
+    if (!Number.isFinite(v) || v < 0) { setPriceSaved("Некорректная цена"); return; }
+    const r = await fetch("/editor/api/ormodels/price", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: model.id, estimateUsd: v, note: priceNote }),
+    });
+    setPriceSaved(r.ok ? `Сохранено: ~$${v.toFixed(4)} за генерацию` : "Ошибка сохранения");
+    if (r.ok) setPriceInfo((p: any) => ({ ...p, override: { model_id: model.id, estimate_usd: v, note: priceNote } }));
+  }
 
   async function copyToProject(entry: any) {
     setPortfolioStatus(`Копирую ${entry.kind}…`);
@@ -90,6 +114,7 @@ export default function ModelDetail() {
 
   const price = useMemo(() => {
     if (!model) return "—";
+    if (priceInfo?.override) return `~ $${Number(priceInfo.override.estimate_usd).toFixed(4)} / run (ручная оценка)`;
     const p = model.price || {};
     if (model.skus && Object.keys(model.skus).length) {
       const v = Object.values(model.skus).filter((x) => !Number.isNaN(Number(x))).map((x) => Number(x));
@@ -98,7 +123,7 @@ export default function ModelDetail() {
     if (p.image_output) return `$${p.image_output} / image token`;
     if (p.prompt) return `in $${p.prompt} · out $${p.completion} / token`;
     return "see OpenRouter";
-  }, [model]);
+  }, [model, priceInfo]);
 
   async function executeTest(body: any, onLog?: (lines: string[]) => void): Promise<any> {
     const r = await fetch("/editor/api/ormodels/test", {
@@ -232,7 +257,7 @@ export default function ModelDetail() {
                 </div>
               )}
               {result?.text && <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-black/50 p-3 text-[11px] text-neutral-300">{result.text}</pre>}
-              {result?.usage && <div className="text-[10px] text-emerald-300">cost: ${result.usage?.cost ?? "?"}</div>}
+              {(result?.usage || result?.raw?.usage) && <div className="text-[10px] text-emerald-300">actual cost: ${result?.usage?.cost ?? result?.raw?.usage?.cost ?? "?"}</div>}
             </div>
             <div className="rounded-2xl border border-neutral-800 bg-black/60">
               <div className="border-b border-neutral-800 px-4 py-2 text-[10px] uppercase tracking-wider text-neutral-500">Debug log</div>
@@ -263,6 +288,20 @@ export default function ModelDetail() {
           </div>
           <div className="rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Price / limits</h2>
+            <div className="mt-2 rounded-lg border border-emerald-900/50 bg-emerald-950/20 p-2.5">
+              <div className="text-[10px] text-neutral-400">Прогноз цены генерации (ручная оценка)</div>
+              <div className="mt-1 flex gap-2">
+                <input value={editPrice} onChange={(e) => setEditPrice(e.target.value)} type="number" min="0" step="0.001" placeholder="0.00"
+                  className="w-24 rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[11px] outline-none" />
+                <button onClick={savePrice} className="rounded-md bg-white px-3 py-1.5 text-[10px] font-semibold text-neutral-900">Save price</button>
+              </div>
+              <input value={priceNote} onChange={(e) => setPriceNote(e.target.value)} placeholder="комментарий, например: 5s 720p"
+                className="mt-1.5 w-full rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1.5 text-[10px] outline-none" />
+              {priceSaved && <div className="mt-1 text-[10px] text-emerald-300">{priceSaved}</div>}
+              <div className="mt-2 border-t border-neutral-800 pt-1.5 text-[10px] text-neutral-500">
+                {priceInfo?.observed?.count ? `Замеры: ${priceInfo.observed.count} · последняя $${priceInfo.observed.last?.toFixed(4)} · средняя $${priceInfo.observed.avg?.toFixed(4)} · min/max $${priceInfo.observed.min?.toFixed(4)}/${priceInfo.observed.max?.toFixed(4)}` : "Замеров фактической цены пока нет"}
+              </div>
+            </div>
             <div className="mt-2 space-y-1">
               {model.skus && Object.entries(model.skus).map(([k, v]) => (
                 <div key={k} className="flex justify-between rounded-lg bg-neutral-950 px-3 py-1.5 text-[11px]">

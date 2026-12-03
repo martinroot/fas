@@ -82,7 +82,9 @@ export default function ModelsPage() {
                 </div>
                 <p className="mt-2 line-clamp-2 h-8 text-[10px] leading-relaxed text-neutral-500">{m.desc || "No description"}</p>
                 <div className="mt-3 flex items-center justify-between text-[10px]">
-                  <span className="text-emerald-400/80">{priceLabel(m)}</span>
+                  <span className="text-emerald-400/80">
+                    {meta?.priceOverrides?.[m.id] ? `~ $${Number(meta.priceOverrides[m.id].estimateUsd).toFixed(4)} · ручная оценка` : priceLabel(m)}
+                  </span>
                   <span className="text-neutral-600">Open →</span>
                 </div>
               </Link>

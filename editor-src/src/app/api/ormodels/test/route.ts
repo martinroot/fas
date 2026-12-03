@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { userFromRequest } from "@/lib/auth";
+import { db, userFromRequest } from "@/lib/auth";
 import { orFetch, orKey, saveAsset } from "@/lib/orclient";
 import { orJobs, orLog, type OrJob } from "@/lib/orjobs";
 
@@ -9,6 +9,13 @@ async function debugOf(res: Response) {
   const text = await res.text();
   try { return { status: res.status, json: JSON.parse(text) }; }
   catch { return { status: res.status, text: text.slice(0, 600) }; }
+}
+
+function observe(model: string, kind: string, cost: any) {
+  const n = Number(cost);
+  if (!model || !Number.isFinite(n) || n <= 0) return;
+  db().prepare("INSERT INTO model_cost_observations(model_id,cost,kind,created_at) VALUES(?,?,?,?)")
+    .run(model, n, kind, new Date().toISOString());
 }
 
 function extension(ct: string, fallback: string) {
@@ -55,6 +62,7 @@ export async function POST(req: NextRequest) {
       if (!bytes) return NextResponse.json({ error: "No image returned", debug: logs, detail: d }, { status: 502 });
       const asset = await saveAsset(user.id, bytes, ext, "or-image");
       note(`saved asset ${asset.name} (${bytes.length} bytes)`);
+      observe(model, "image", d.json?.usage?.cost);
       return NextResponse.json({ ok: true, asset, usage: d.json?.usage, debug: logs });
     }
 
@@ -100,6 +108,7 @@ export async function POST(req: NextRequest) {
         asset = await saveAsset(user.id, bytes, "wav", "or-music");
         note(`saved audio asset ${asset.name} (${bytes.length} bytes)`);
       }
+      observe(model, "music", usage?.cost);
       return NextResponse.json({ ok: true, asset, text: text.slice(0, 3000) || undefined, usage, debug: logs });
     }
 
@@ -111,6 +120,7 @@ export async function POST(req: NextRequest) {
       note(`POST /chat/completions -> ${d.status}`);
       if (!res.ok) return NextResponse.json({ error: "Chat API error", debug: logs, detail: d }, { status: 502 });
       const msg = d.json?.choices?.[0]?.message || {};
+      observe(model, "text", d.json?.usage?.cost);
       return NextResponse.json({ ok: true, text: typeof msg.content === "string" ? msg.content.slice(0, 6000) : JSON.stringify(msg).slice(0, 3000),
         usage: d.json?.usage, debug: logs });
     }
@@ -172,6 +182,7 @@ export async function POST(req: NextRequest) {
                   orLog(job, `saved ${asset.name}`);
                 } catch (e) { orLog(job, `result download failed: ${String(e).slice(0, 120)}`); }
               }
+              observe(model, "video", j?.usage?.cost);
               job.result = { asset, url, raw: j };
               job.status = "done"; return;
             }
