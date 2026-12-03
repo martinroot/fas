@@ -24,7 +24,8 @@ export default function ModelDetail() {
   const [error, setError] = useState("");
   const [projects, setProjects] = useState<any[]>([]);
   const [targetProject, setTargetProject] = useState("");
-  const [portfolio, setPortfolio] = useState<any[]>([]);
+  const [entries, setEntries] = useState<any[]>([]);
+  const [generatingIdx, setGeneratingIdx] = useState(-1);
   const [portfolioStatus, setPortfolioStatus] = useState("");
 
   useEffect(() => {
@@ -37,23 +38,55 @@ export default function ModelDetail() {
     });
   }, [id]);
 
+  const loadEntries = (modelId: string) =>
+    fetch(`/editor/api/ormodels/portfolio?model=${encodeURIComponent(modelId)}`)
+      .then((r) => r.json()).then((d) => setEntries(d.entries || []));
+
   useEffect(() => {
     fetch("/editor/api/projects").then((r) => r.json()).then((d) => setProjects(d.projects || []));
-    fetch("/editor/api/generation/templates").then((r) => r.json()).then((d) => setPortfolio((d.templates || []).slice(0, 24)));
   }, []);
+  useEffect(() => { if (model?.id) loadEntries(model.id); }, [model?.id]);
 
-  async function addToProject(t: any) {
-    setPortfolioStatus(`Adding ${t.title}…`);
+  async function copyToProject(entry: any) {
+    setPortfolioStatus(`Копирую ${entry.kind}…`);
     try {
-      const r = await fetch("/editor/api/ormodels/portfolio-add", {
+      const r = await fetch("/editor/api/ormodels/portfolio-copy", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ templateId: t.id, projectId: targetProject || undefined }),
+        body: JSON.stringify({ assetSrc: entry.asset_src, projectId: targetProject || undefined, title: entry.prompt.slice(0, 60) }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Failed");
-      setPortfolioStatus(`Added ${d.asset.name}${d.project ? ` to «${d.project}»` : " to assets"}`);
+      setPortfolioStatus(`Добавлено: ${d.asset.name}${d.project ? ` в «${d.project}»` : " в ассеты"}`);
     } catch (e) { setPortfolioStatus(`Error: ${String(e)}`); }
   }
+
+  const presets = useMemo(() => {
+    const base: Record<string, string[]> = {
+      image: [
+        "Cinematic product shot of a glowing serum bottle on a dark studio background, vertical 9:16, soft rim light",
+        "Flat-lay of skincare products, pastel background, clean advertising photography, 1:1",
+        "Futuristic neon city street at night, cinematic wide shot, 16:9",
+      ],
+      video: [
+        "A cinematic close-up of a glowing serum bottle, soft studio light, vertical 9:16, slow push-in",
+        "Trending UGC unboxing: hands open a package on a bright desk, natural light, vertical 9:16",
+        "Slow motion water splash with product silhouette, dark background, vertical 9:16",
+      ],
+      voice: [
+        "Welcome to fas.lol studio. Let's make your next creative.",
+        "Discover the glow. Daily hydration, visible radiance, in one simple ritual.",
+        "Limited offer: try it today and see the difference for yourself.",
+      ],
+      music: [
+        "Upbeat 15 second electro-pop ad jingle, bright synths, no vocals",
+        "Calm luxury spa ambient, soft piano and pads, no vocals",
+        "Energetic 10 second hip-hop beat for a product reveal, no vocals",
+      ],
+      text: ["Write a 3-line Facebook ad hook for a glowing serum.", "Explain what fas.lol Studio does in one sentence.", "Suggest 5 A/B test ideas for a skincare ad."],
+      stt: ["Transcribe the attached sample audio."],
+    };
+    return base[model?.cat || "text"] || base.text;
+  }, [model?.cat]);
 
   const price = useMemo(() => {
     if (!model) return "—";
@@ -67,34 +100,62 @@ export default function ModelDetail() {
     return "see OpenRouter";
   }, [model]);
 
+  async function executeTest(body: any, onLog?: (lines: string[]) => void): Promise<any> {
+    const r = await fetch("/editor/api/ormodels/test", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const d = await r.json();
+    onLog?.(d.debug || []);
+    if (!r.ok) return { error: d.error || "Request failed", logs: d.debug || [] };
+    if (!d.jobId) return { result: d, logs: d.debug || [] };
+    for (let i = 0; i < 90; i++) {
+      await new Promise((res) => setTimeout(res, 1500));
+      const j = await fetch(`/editor/api/ormodels/job?jobId=${d.jobId}`).then((x) => x.json());
+      onLog?.(j.logs || []);
+      if (j.status !== "running") {
+        if (j.status === "done") return { result: j.result, logs: j.logs || [] };
+        return { error: j.error || "Job failed", logs: j.logs || [] };
+      }
+    }
+    return { error: "Job timeout", logs: [] };
+  }
+
+  function testBody(promptText: string) {
+    const body: any = { kind: model!.cat, model: model!.id, prompt: promptText, aspect, resolution, duration,
+      resolutions: model!.resolutions || [] };
+    if (voice) body.voice = voice;
+    if (audioUrl) body.audioUrl = audioUrl;
+    return body;
+  }
+
   async function run() {
     if (!model) return;
     setBusy(true); setError(""); setResult(null); setLogs(["starting…"]);
     try {
-      const body: any = { kind: model.cat, model: model.id, prompt, aspect, resolution, duration,
-        resolutions: model.resolutions || [] };
-      if (voice) body.voice = voice;
-      if (audioUrl) body.audioUrl = audioUrl;
-      const r = await fetch("/editor/api/ormodels/test", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      const out = await executeTest(testBody(prompt), setLogs);
+      if (out.error) setError(out.error); else setResult(out.result);
+    } catch (e) { setError(String(e)); }
+    setBusy(false);
+  }
+
+  async function generateSample(promptText: string, idx: number) {
+    if (!model) return;
+    setGeneratingIdx(idx); setPortfolioStatus(`Генерирую пример ${idx + 1}…`);
+    try {
+      const out = await executeTest(testBody(promptText));
+      if (out.error) throw new Error(out.error);
+      const asset = out.result?.asset;
+      if (!asset?.src && !out.result?.text) throw new Error("Нет результата");
+      await fetch("/editor/api/ormodels/portfolio", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: model.id, prompt: promptText, kind: model.cat,
+          assetSrc: asset?.src || null, textOutput: out.result?.text || null,
+          cost: out.result?.usage?.cost || out.result?.raw?.usage?.cost || 0 }),
       });
-      const d = await r.json();
-      setLogs(d.debug || []);
-      if (!r.ok) { setError(d.error || "Request failed"); setBusy(false); return; }
-      setResult(d);
-      if (d.jobId) {
-        const tick = async () => {
-          const s = await fetch(`/editor/api/ormodels/job?jobId=${d.jobId}`).then((x) => x.json());
-          setLogs(s.logs || []);
-          if (s.status === "running") setTimeout(tick, 1200);
-          else {
-            setBusy(false);
-            if (s.status === "done") setResult(s.result); else setError(s.error || "Job failed");
-          }
-        };
-        setTimeout(tick, 1200);
-      } else setBusy(false);
-    } catch (e) { setError(String(e)); setBusy(false); }
+      await loadEntries(model.id);
+      setPortfolioStatus(`Пример ${idx + 1} готов и сохранён в портфолио модели.`);
+    } catch (e) { setPortfolioStatus(`Ошибка: ${String(e)}`); }
+    setGeneratingIdx(-1);
   }
 
   if (!model) return <main className="min-h-screen bg-neutral-950 p-8 text-neutral-300">Loading model…</main>;
@@ -224,8 +285,8 @@ export default function ModelDetail() {
         <section className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Portfolio · примеры из каталога</h2>
-              <p className="mt-1 text-[10px] text-neutral-600">Видео можно положить в ассеты или сразу в выбранный проект.</p>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Внутреннее портфолио модели</h2>
+              <p className="mt-1 text-[10px] text-neutral-600">Примеры генерируются этой же моделью и хранятся внутри fas.lol — базовый каталог не используется.</p>
             </div>
             <div className="flex items-center gap-2">
               <select value={targetProject} onChange={(e) => setTargetProject(e.target.value)}
@@ -237,20 +298,36 @@ export default function ModelDetail() {
             </div>
           </div>
           {portfolioStatus && <p className="mt-2 text-[11px] text-emerald-300">{portfolioStatus}</p>}
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {portfolio.map((t) => (
-              <div key={t.id} className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
-                <div className="group relative aspect-video bg-neutral-800">
-                  {t.thumb ? <img src={t.thumb} alt="" loading="lazy" className="h-full w-full object-cover" /> : null}
-                  {t.preview ? <video src={t.preview} muted loop playsInline className="absolute inset-0 h-full w-full object-cover opacity-0 transition group-hover:opacity-100" onMouseOver={(e) => e.currentTarget.play().catch(() => undefined)} /> : null}
+          <div className="mt-4 grid gap-3 lg:grid-cols-3">
+            {presets.map((preset, idx) => {
+              const entry = entries.find((e) => e.prompt === preset);
+              const src = entry?.asset_src;
+              return (
+                <div key={idx} className="flex flex-col rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[9px] uppercase tracking-wider text-neutral-600">Пример {idx + 1}</span>
+                    {entry?.cost ? <span className="text-[10px] text-emerald-300">${Number(entry.cost).toFixed(4)}</span> : null}
+                  </div>
+                  <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-neutral-400">{preset}</p>
+                  <div className="mt-3 min-h-[90px] overflow-hidden rounded-lg bg-black">
+                    {src && model.cat === "image" ? <img src={src} alt="" className="w-full object-contain" /> : null}
+                    {src && ["voice", "music"].includes(model.cat) ? <audio controls src={src} className="w-full p-2" /> : null}
+                    {src && model.cat === "video" ? <video controls src={src} className="w-full" /> : null}
+                    {entry?.text_output ? <pre className="max-h-28 overflow-auto whitespace-pre-wrap p-2 text-[10px] text-neutral-300">{entry.text_output}</pre> : null}
+                    {!entry ? <div className="flex h-[90px] items-center justify-center text-[10px] text-neutral-700">ещё не сгенерировано</div> : null}
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button disabled={generatingIdx === idx} onClick={() => generateSample(preset, idx)}
+                      className="flex-1 rounded-md border border-neutral-700 py-1.5 text-[10px] text-neutral-300 hover:border-neutral-500 disabled:opacity-50">
+                      {generatingIdx === idx ? "Generating…" : (entry ? "Regenerate" : "Generate sample")}
+                    </button>
+                    {entry?.asset_src ? (
+                      <button onClick={() => copyToProject(entry)} className="rounded-md bg-white px-3 py-1.5 text-[10px] font-semibold text-neutral-900">＋ В проект</button>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="p-2">
-                  <div className="truncate text-[10px] font-medium">{t.title}</div>
-                  <div className="mt-0.5 truncate text-[9px] text-neutral-600">{t.model}</div>
-                  <button onClick={() => addToProject(t)} className="mt-2 w-full rounded-md bg-white py-1.5 text-[10px] font-semibold text-neutral-900 hover:bg-neutral-200">＋ В проект</button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       </div>

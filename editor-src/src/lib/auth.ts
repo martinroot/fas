@@ -26,6 +26,11 @@ export function db(): DatabaseSync {
       data TEXT NOT NULL, updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS projects_user ON projects(user_id, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS model_portfolio (
+      model_id TEXT NOT NULL, prompt TEXT NOT NULL, kind TEXT NOT NULL,
+      asset_src TEXT, text_output TEXT, cost REAL, created_at TEXT, generated_by TEXT,
+      PRIMARY KEY (model_id, prompt)
+    );
     CREATE TABLE IF NOT EXISTS favorites (
       user_id TEXT NOT NULL, template_id INTEGER NOT NULL, created_at TEXT NOT NULL,
       PRIMARY KEY (user_id, template_id)
