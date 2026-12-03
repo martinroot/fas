@@ -147,6 +147,7 @@ export default function GenerateView({ initialId }: { initialId?: string }) {
             <p className="mt-1 text-xs text-neutral-500">Каталог apimedia.live · модель, цена и материалы · результат в ваших ассетах</p>
           </div>
           <Link href="/" className="rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-2 text-xs text-neutral-300 transition hover:border-neutral-600 hover:text-white">← Back to editor</Link>
+          <a href="/editor/models" className="rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-2 text-xs text-neutral-300 transition hover:border-neutral-600 hover:text-white">Models playground →</a>
         </header>
 
         <section className="mt-6 space-y-3 rounded-2xl border border-neutral-800/80 bg-neutral-900/40 p-3.5">

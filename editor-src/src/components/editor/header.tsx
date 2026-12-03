@@ -178,6 +178,10 @@ export default function Header() {
               <DropdownMenuItem className="text-xs" onClick={handleNewProject}>
                 <span>New Project</span>
               </DropdownMenuItem>
+              <DropdownMenuItem className="text-xs" onClick={() => (window.location.href = "/editor/models")}>
+                <span>Models playground</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem className="text-xs" onClick={() => (window.location.href = "/editor/projects")}>
                 <span>My projects</span>
               </DropdownMenuItem>
