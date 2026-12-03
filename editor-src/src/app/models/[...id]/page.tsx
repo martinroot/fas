@@ -49,7 +49,8 @@ export default function ModelDetail() {
     if (!model) return;
     setBusy(true); setError(""); setResult(null); setLogs(["starting…"]);
     try {
-      const body: any = { kind: model.cat, model: model.id, prompt, aspect, resolution, duration };
+      const body: any = { kind: model.cat, model: model.id, prompt, aspect, resolution, duration,
+        resolutions: model.resolutions || [] };
       if (voice) body.voice = voice;
       if (audioUrl) body.audioUrl = audioUrl;
       const r = await fetch("/editor/api/ormodels/test", {

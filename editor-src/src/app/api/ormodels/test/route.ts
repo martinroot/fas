@@ -134,10 +134,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (kind === "video") {
-      const res = await orFetch("/videos", { method: "POST", body: JSON.stringify({
-        model, prompt, duration: Number(b.duration) || 5, resolution: b.resolution || "720p",
-        aspect_ratio: b.aspect || "16:9", generate_audio: false,
-      }) });
+      const payload: any = {
+        model, prompt, duration: Number(b.duration) || 5, aspect_ratio: b.aspect || "16:9",
+      };
+      // Only send fields the model actually declares. Gemini Omni rejects generate_audio=false
+      // (it always emits audio) and does not publish a resolution list in the video catalog.
+      if (Array.isArray(b.resolutions) && b.resolutions.length) payload.resolution = b.resolution || b.resolutions[0];
+      if (b.generateAudio === true) payload.generate_audio = true;
+      const res = await orFetch("/videos", { method: "POST", body: JSON.stringify(payload) });
       const d = await debugOf(res);
       note(`POST /videos -> ${d.status}`);
       if (!res.ok) return NextResponse.json({ error: "Video API error", debug: logs, detail: d }, { status: 502 });
@@ -154,15 +158,19 @@ export async function POST(req: NextRequest) {
             const j = await s.json();
             orLog(job, `status ${j?.status || "unknown"} (${i + 1})`);
             if (j?.status === "completed" || j?.status === "succeeded" || j?.status === "done") {
-              const item = (j.output || j.outputs || j.result || [])[0];
-              const url = typeof item === "string" ? item : item?.url;
+              const candidates = [...(j.urls || []), ...(j.unsigned_urls || []),
+                ...((j.output || j.outputs || j.result || []).map((x: any) => typeof x === "string" ? x : x?.url))];
+              const url = candidates.find(Boolean);
               let asset = null;
               if (url) {
                 try {
-                  const f = await fetch(url);
+                  const headers = new Headers();
+                  if (String(url).includes("openrouter.ai")) headers.set("Authorization", `Bearer ${await orKey()}`);
+                  const f = await fetch(url, { headers });
+                  if (!f.ok) throw new Error(`download ${f.status}`);
                   asset = await saveAsset(user.id, new Uint8Array(await f.arrayBuffer()), "mp4", "or-video");
                   orLog(job, `saved ${asset.name}`);
-                } catch { orLog(job, "result download failed, keeping provider URL"); }
+                } catch (e) { orLog(job, `result download failed: ${String(e).slice(0, 120)}`); }
               }
               job.result = { asset, url, raw: j };
               job.status = "done"; return;
