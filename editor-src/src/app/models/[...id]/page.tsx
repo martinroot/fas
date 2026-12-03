@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 
 type M = { id: string; name: string; cat: string; desc: string; price: any; skus: any;
   resolutions: any; durations: any; aspects: any; voices: any; params: string[]; endpoints: string[];
-  modalities?: string; context?: number };
+  modalities?: string; context?: number; input_modalities?: any[]; output_modalities?: any[]; limits?: any };
 
 export default function ModelDetail() {
   const params = useParams<{ id: string[] | string }>();
@@ -22,6 +22,10 @@ export default function ModelDetail() {
   const [result, setResult] = useState<any>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [projects, setProjects] = useState<any[]>([]);
+  const [targetProject, setTargetProject] = useState("");
+  const [portfolio, setPortfolio] = useState<any[]>([]);
+  const [portfolioStatus, setPortfolioStatus] = useState("");
 
   useEffect(() => {
     fetch("/editor/api/ormodels").then((r) => r.json()).then((d) => {
@@ -32,6 +36,24 @@ export default function ModelDetail() {
       if (found?.voices?.values?.length) setVoice(found.voices.values[0]);
     });
   }, [id]);
+
+  useEffect(() => {
+    fetch("/editor/api/projects").then((r) => r.json()).then((d) => setProjects(d.projects || []));
+    fetch("/editor/api/generation/templates").then((r) => r.json()).then((d) => setPortfolio((d.templates || []).slice(0, 24)));
+  }, []);
+
+  async function addToProject(t: any) {
+    setPortfolioStatus(`Adding ${t.title}…`);
+    try {
+      const r = await fetch("/editor/api/ormodels/portfolio-add", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: t.id, projectId: targetProject || undefined }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Failed");
+      setPortfolioStatus(`Added ${d.asset.name}${d.project ? ` to «${d.project}»` : " to assets"}`);
+    } catch (e) { setPortfolioStatus(`Error: ${String(e)}`); }
+  }
 
   const price = useMemo(() => {
     if (!model) return "—";
@@ -159,6 +181,78 @@ export default function ModelDetail() {
             </div>
           </aside>
         </div>
+
+        <section className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Описание и входные поля</h2>
+            <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-neutral-400">{model.desc || "Описание отсутствует."}</p>
+            <div className="mt-3 text-[10px] uppercase tracking-wider text-neutral-600">Input modalities</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {(model.input_modalities || []).map((x: any, i: number) => <span key={i} className="rounded-full border border-neutral-800 px-2 py-0.5 text-[10px] text-neutral-400">{x.type || String(x)}</span>)}
+              {!model.input_modalities?.length && <span className="text-[10px] text-neutral-600">—</span>}
+            </div>
+            <div className="mt-3 text-[10px] uppercase tracking-wider text-neutral-600">Output modalities</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {(model.output_modalities || []).map((x: any, i: number) => <span key={i} className="rounded-full border border-emerald-900/60 bg-emerald-950/20 px-2 py-0.5 text-[10px] text-emerald-300/80">{x.type || String(x)}</span>)}
+            </div>
+            <div className="mt-3 text-[10px] uppercase tracking-wider text-neutral-600">Supported parameters</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {(model.params || []).map((x) => <span key={x} className="rounded border border-neutral-800 bg-neutral-950 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500">{x}</span>)}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-neutral-800 bg-neutral-900/50 p-4">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Price / limits</h2>
+            <div className="mt-2 space-y-1">
+              {model.skus && Object.entries(model.skus).map(([k, v]) => (
+                <div key={k} className="flex justify-between rounded-lg bg-neutral-950 px-3 py-1.5 text-[11px]">
+                  <span className="text-neutral-500">{k}</span><span className="text-emerald-300">${String(v)}</span>
+                </div>
+              ))}
+              {(!model.skus || !Object.keys(model.skus).length) && Object.entries(model.price || {}).map(([k, v]) => (
+                <div key={k} className="flex justify-between rounded-lg bg-neutral-950 px-3 py-1.5 text-[11px]">
+                  <span className="text-neutral-500">{k}</span><span className="text-emerald-300">{String(v)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 text-[10px] uppercase tracking-wider text-neutral-600">Endpoints</div>
+            <div className="mt-1 font-mono text-[10px] text-neutral-500">{(model.endpoints || []).join(" · ") || "—"}</div>
+            <div className="mt-3 text-[10px] uppercase tracking-wider text-neutral-600">Durations / resolutions</div>
+            <div className="mt-1 text-[11px] text-neutral-400">{(model.durations || []).slice(0, 12).join(", ") || "—"} · {(model.resolutions || []).join(", ") || "—"}</div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-neutral-800 bg-neutral-900/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Portfolio · примеры из каталога</h2>
+              <p className="mt-1 text-[10px] text-neutral-600">Видео можно положить в ассеты или сразу в выбранный проект.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select value={targetProject} onChange={(e) => setTargetProject(e.target.value)}
+                className="rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-[11px] outline-none">
+                <option value="">Just add to assets</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              <Link href="/editor/projects" className="rounded-lg border border-neutral-800 px-3 py-2 text-[11px] text-neutral-400">Projects</Link>
+            </div>
+          </div>
+          {portfolioStatus && <p className="mt-2 text-[11px] text-emerald-300">{portfolioStatus}</p>}
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {portfolio.map((t) => (
+              <div key={t.id} className="overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950">
+                <div className="group relative aspect-video bg-neutral-800">
+                  {t.thumb ? <img src={t.thumb} alt="" loading="lazy" className="h-full w-full object-cover" /> : null}
+                  {t.preview ? <video src={t.preview} muted loop playsInline className="absolute inset-0 h-full w-full object-cover opacity-0 transition group-hover:opacity-100" onMouseOver={(e) => e.currentTarget.play().catch(() => undefined)} /> : null}
+                </div>
+                <div className="p-2">
+                  <div className="truncate text-[10px] font-medium">{t.title}</div>
+                  <div className="mt-0.5 truncate text-[9px] text-neutral-600">{t.model}</div>
+                  <button onClick={() => addToProject(t)} className="mt-2 w-full rounded-md bg-white py-1.5 text-[10px] font-semibold text-neutral-900 hover:bg-neutral-200">＋ В проект</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
     </main>
   );
