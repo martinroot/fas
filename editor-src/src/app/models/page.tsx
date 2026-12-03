@@ -71,7 +71,7 @@ export default function ModelsPage() {
         {loading ? <p className="py-20 text-center text-xs text-neutral-600">Loading models…</p> : (
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {filtered.map((m) => (
-              <Link key={m.cat + m.id} href={`/editor/models/${encodeURIComponent(m.id)}`}
+              <Link key={m.cat + m.id} href={`/models/${encodeURIComponent(m.id)}`}
                 className="group rounded-xl border border-neutral-800 bg-neutral-900/60 p-4 transition hover:-translate-y-0.5 hover:border-neutral-600 hover:bg-neutral-900">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">

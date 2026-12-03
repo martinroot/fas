@@ -84,7 +84,7 @@ export default function ModelDetail() {
             <h1 className="mt-1 text-xl font-semibold">{model.name}</h1>
             <div className="mt-1 font-mono text-[11px] text-neutral-500">{model.id}</div>
           </div>
-          <Link href="/editor/models" className="rounded-lg border border-neutral-800 px-4 py-2 text-xs text-neutral-300 hover:border-neutral-600">← All models</Link>
+          <Link href="/models" className="rounded-lg border border-neutral-800 px-4 py-2 text-xs text-neutral-300 hover:border-neutral-600">← All models</Link>
         </header>
 
         <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
@@ -143,7 +143,7 @@ export default function ModelDetail() {
                   {model.cat === "image" ? <img src={result.asset.src} alt="" className="w-full rounded-lg" /> : null}
                   {["voice", "music"].includes(model.cat) ? <audio controls src={result.asset.src} className="w-full" /> : null}
                   {model.cat === "video" ? <video controls src={result.asset.src} className="w-full rounded-lg" /> : null}
-                  <Link href="/editor" className="inline-block rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-neutral-900">Open in editor →</Link>
+                  <Link href="/" className="inline-block rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-neutral-900">Open in editor →</Link>
                 </div>
               )}
               {result?.text && <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-black/50 p-3 text-[11px] text-neutral-300">{result.text}</pre>}
