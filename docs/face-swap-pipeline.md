@@ -29,6 +29,12 @@ Given a reference video with a person, replace the face (and optionally hairstyl
 - OpenRouter/Wan blocks recognizable public figures: "output content is suspected to include the likeness of a public figure". Workaround: generate a fictional, non-identifiable reference image first (image model, $0.04) and use that.
 - Higgsfield Genjutsu Motion Transfer is purpose-built for this task (source video + 1–8 target face images, 4–30s, keeps audio), but needs an API key and is not integrated yet. Cost 480p ~$0.154/s, 720p ~$0.3446/s.
 
+## Verified single-job run (alibaba/happywan, 2026-12-17)
+- Submitted full 13.674s source + one fictional glamour reference image in a single job with `task: edit`, `resolution: 480p`, `generate_audio: true` and Russian text in the prompt.
+- **Important:** `task: edit` rejects `duration` and `aspect_ratio` — both must be omitted; output length and aspect follow the source video automatically.
+- Result: `13.541667s`, 480x854, with audio, cost **$1.355**, no stitch seams. Frame check: pigtails, red deep neckline, laundromat preserved. STT confirms mostly Russian speech (some words garbled).
+- OpenRouter job took ~6–7 min; our 5-minute poller timed out but the job completed successfully afterward. Always re-check the remote job by ID before declaring failure.
+
 ## Single-job candidates from OpenRouter `/api/v1/videos/models`
 - `alibaba/happywan` — 2–45s, `task: edit`, text/image/video/audio input, up to 50 reference images; ~$0.05/s output + $0.05/s input video at 480p. Best candidate for one-pass full-length edit.
 - `alibaba/happywan-prime` — same but faster; ~$0.068/s out + $0.0408/s in at 480p.
